@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Mis Finanzas App</title>
+    
+    <!-- CONFIGURACIÓN DE APP INDEPENDIENTE (PWA) -->
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#1a237e">
+    <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/2344/2344132.png">
+
+    <style>
+        :root {
+            --primary: #1a237e;
+            --income: #2e7d32;
+            --expense: #d32f2f;
+            --bg: #f4f7f6;
+            --white: #ffffff;
+        }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: var(--bg); 
+            margin: 0; 
+            padding: 0; 
+            padding-bottom: 30px;
+            user-select: none; /* Evita selección de texto accidental */
+        }
+        
+        .app-header {
+            background: var(--primary);
+            color: white;
+            padding: 20px 20px;
+            text-align: center;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+        }
+        .app-header h1 { margin: 0; font-size: 1.2rem; letter-spacing: 1px; text-transform: uppercase; }
+
+        .container { padding: 15px; }
+        .card { background: var(--white); border-radius: 12px; padding: 15px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 15px; }
+        h2 { margin: 0 0 10px 0; color: var(--primary); font-size: 1rem; border-bottom: 1px solid #eee; padding-bottom: 5px; }
+        
+        .balance-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .stat { background: #e8eaf6; padding: 10px; border-radius: 8px; text-align: center; }
+        .stat span { display: block; font-size: 0.7rem; color: #666; font-weight: bold; }
+        .stat b { font-size: 1.1rem; color: var(--primary); }
+        
+        input { width: 100%; padding: 12px; margin: 5px 0; border: 1px solid #ddd; border-radius: 8px; box-sizing: border-box; font-size: 16px; outline: none; }
+        input:focus { border-color: var(--primary); }
+        
+        .btn-group { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+        button { padding: 15px; border: none; border-radius: 8px; font-weight: bold; color: white; cursor: pointer; transition: 0.2s; }
+        .btn-in { background: var(--income); }
+        .btn-out { background: var(--expense); }
+        button:active { transform: scale(0.95); opacity: 0.9; }
+        
+        .history-item { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #f0f0f0; font-size: 0.9rem; align-items: center; }
+        .monto-in { color: var(--income); font-weight: bold; }
+        .monto-out { color: var(--expense); font-weight: bold; }
+        .tasa-input { background: #fffde7; border: 1px solid #fbc02d; font-weight: bold; text-align: center; color: #856404; }
+    </style>
+</head>
+<body>
+
+    <header class="app-header">
+        <h1>MI CONTABILIDAD</h1>
+    </header>
+
+    <div class="container">
+        <!-- Panel de Tasa -->
+        <div class="card">
+            <label style="font-size: 0.7rem; font-weight: bold; color: #666;">REFERENCIA TASA BCV:</label>
+            <input type="number" id="tasa-bcv" class="tasa-input" value="510.7873" step="0.0001">
+        </div>
+
+        <!-- Balance -->
+        <div class="card">
+            <h2>Balance General</h2>
+            <div class="balance-grid">
+                <div class="stat"><span>SALDO USD</span><b id="saldo-usd">$0.00</b></div>
+                <div class="stat"><span>SALDO BS</span><b id="saldo-bs">Bs. 0,00</b></div>
+            </div>
+        </div>
+
+        <!-- Registro -->
+        <div class="card">
+            <h2>Nuevo Movimiento</h2>
+            <input type="text" id="concepto" placeholder="¿Qué registramos hoy?">
+            <input type="number" id="monto" placeholder="Monto en $">
+            <div class="btn-group">
+                <button class="btn-in" onclick="registrar(true)">+ INGRESO</button>
+                <button class="btn-out" onclick="registrar(false)">- GASTO</button>
+            </div>
+        </div>
+
+        <!-- Historial -->
+        <div class="card">
+            <h2>Historial</h2>
+            <div id="historial"></div>
+            <button onclick="borrarTodo()" style="background:none; color:#999; font-size:0.7rem; margin-top:15px; width:100%; text-align:center;">Limpiar todos los datos</button>
+        </div>
+    </div>
+
+    <script>
+        // Cargar datos guardados en el teléfono
+        let datosApp = JSON.parse(localStorage.getItem('finanzasData')) || { saldo: 0.0, historial: [] };
+        
+        function guardar() {
+            localStorage.setItem('finanzasData', JSON.stringify(datosApp));
+            actualizarInterfaz();
+        }
+
+        function actualizarInterfaz() {
+            const tasa = parseFloat(document.getElementById('tasa-bcv').value) || 0;
+            document.getElementById('saldo-usd').innerText = `$${datosApp.saldo.toFixed(2)}`;
+            document.getElementById('saldo-bs').innerText = `Bs. ${(datosApp.saldo * tasa).toLocaleString('de-DE', {minimumFractionDigits: 2})}`;
+            
+            const contenedor = document.getElementById('historial');
+            contenedor.innerHTML = '';
+            
+            datosApp.historial.forEach(mov => {
+                const item = document.createElement('div');
+                item.className = 'history-item';
+                const clase = mov.tipo === 'in' ? 'monto-in' : 'monto-out';
+                const signo = mov.tipo === 'in' ? '+' : '-';
+                
+                item.innerHTML = `
+                    <div><strong>${mov.concepto}</strong></div>
+                    <div class="${clase}">${signo}$${mov.monto.toFixed(2)}<br><small>Bs. ${(mov.monto * tasa).toFixed(2)}</small></div>
+                `;
+                contenedor.appendChild(item);
+            });
+        }
+
+        function registrar(esIngreso) {
+            const concepto = document.getElementById('concepto').value;
+            const monto = parseFloat(document.getElementById('monto').value);
+
+            if (concepto && monto > 0) {
+                if (esIngreso) datosApp.saldo += monto;
+                else datosApp.saldo -= monto;
+                
+                datosApp.historial.unshift({
+                    concepto: concepto,
+                    monto: monto,
+                    tipo: esIngreso ? 'in' : 'out'
+                });
+
+                document.getElementById('concepto').value = '';
+                document.getElementById('monto').value = '';
+                guardar();
+            }
+        }
+
+        function borrarTodo() {
+            if(confirm("¿Estás seguro de borrar todo el historial y saldo?")) {
+                datosApp = { saldo: 0.0, historial: [] };
+                guardar();
+            }
+        }
+
+        document.getElementById('tasa-bcv').addEventListener('input', actualizarInterfaz);
+        actualizarInterfaz();
+    </script>
+</body>
+</html>
